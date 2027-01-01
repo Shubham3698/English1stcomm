@@ -11,7 +11,10 @@ import {
   ChevronLeft,
   Layers,
   Link2,
-  Play
+  Play,
+  Pause,
+  RotateCcw,
+  RotateCw
 } from "lucide-react";
 import { Capacitor } from "@capacitor/core";
 
@@ -272,8 +275,56 @@ export default function YoutubePlayer() {
     if (playerRef.current && typeof playerRef.current.seekTo === "function") {
       playerRef.current.seekTo(timeInSeconds, true);
       playerRef.current.playVideo();
+      setCurrentTime(timeInSeconds);
       setIsPlaying(true);
     }
+  };
+
+  // 🔥 FLOATING PLAY / PAUSE HANDLER
+  const handleTogglePlayPause = () => {
+    if (!playerRef.current) return;
+    const state =
+      typeof playerRef.current.getPlayerState === "function"
+        ? playerRef.current.getPlayerState()
+        : null;
+    const currentlyPlaying =
+      state !== null
+        ? state === window.YT?.PlayerState?.PLAYING
+        : isPlaying;
+
+    if (currentlyPlaying) {
+      if (typeof playerRef.current.pauseVideo === "function") {
+        playerRef.current.pauseVideo();
+        setIsPlaying(false);
+      }
+    } else {
+      if (typeof playerRef.current.playVideo === "function") {
+        playerRef.current.playVideo();
+        setIsPlaying(true);
+      }
+    }
+  };
+
+  // 🔥 FLOATING BACKWARD (-5s) / FORWARD (+5s) HANDLER
+  const handleSkip = (offsetSeconds) => {
+    if (!playerRef.current || typeof playerRef.current.seekTo !== "function") {
+      return;
+    }
+    const now =
+      typeof playerRef.current.getCurrentTime === "function"
+        ? playerRef.current.getCurrentTime()
+        : currentTime;
+    const duration =
+      typeof playerRef.current.getDuration === "function"
+        ? playerRef.current.getDuration()
+        : 0;
+
+    let target = now + offsetSeconds;
+    if (target < 0) target = 0;
+    if (duration > 0 && target > duration) target = duration;
+
+    playerRef.current.seekTo(target, true);
+    setCurrentTime(target);
   };
 
   const speakWord = (text) => {
@@ -639,6 +690,49 @@ export default function YoutubePlayer() {
           onOpenPicker={() => setIsPickerOpen(true)}
         />
       </main>
+
+      {/* 🔥 FLOATING BOTTOM-CENTER THUMB CONTROLLER (-5s | PLAY/PAUSE | +5s) 🔥 */}
+      {activeVideoUrl && !isDrawerOpen && !isPickerOpen && (
+        <div className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[950] pointer-events-auto">
+          <div className="flex items-center gap-2 bg-gray-900/90 backdrop-blur-xl text-white px-2.5 py-2 rounded-full shadow-[0_12px_35px_rgba(0,0,0,0.35)] border border-white/15">
+            {/* Back 5s */}
+            <button
+              type="button"
+              onClick={() => handleSkip(-5)}
+              className="flex items-center gap-1 px-3 py-2 rounded-full hover:bg-white/10 active:bg-white/20 active:scale-90 transition-all"
+              title="Back 5 seconds"
+            >
+              <RotateCcw size={18} strokeWidth={2.5} />
+              <span className="text-[11px] font-black">5s</span>
+            </button>
+
+            {/* Play / Pause */}
+            <button
+              type="button"
+              onClick={handleTogglePlayPause}
+              className="w-12 h-12 rounded-full bg-gradient-to-r from-[#E01A76] to-[#8B004A] text-white flex items-center justify-center shadow-lg shadow-[#E01A76]/35 active:scale-90 transition-transform"
+              title={isPlaying ? "Pause" : "Play"}
+            >
+              {isPlaying ? (
+                <Pause size={22} className="fill-white" />
+              ) : (
+                <Play size={22} className="fill-white ml-0.5" />
+              )}
+            </button>
+
+            {/* Forward 5s */}
+            <button
+              type="button"
+              onClick={() => handleSkip(5)}
+              className="flex items-center gap-1 px-3 py-2 rounded-full hover:bg-white/10 active:bg-white/20 active:scale-90 transition-all"
+              title="Forward 5 seconds"
+            >
+              <span className="text-[11px] font-black">5s</span>
+              <RotateCw size={18} strokeWidth={2.5} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* SAVED STREAMS DRAWER COMPONENT */}
       <SavedStreamsDrawer

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import axios from "axios";
-import toast, { Toaster } from "react-hot-toast";
+import toast from "react-hot-toast";
 import {
   Loader2,
   Search,
@@ -23,6 +24,8 @@ import {
 import { Capacitor } from "@capacitor/core";
 
 export default function YoutubePlayer() {
+  const navigate = useNavigate();
+
   const [inputUrl, setInputUrl] = useState("");
   const [activeVideoUrl, setActiveVideoUrl] = useState("");
   const [script, setScript] = useState([]);
@@ -38,6 +41,8 @@ export default function YoutubePlayer() {
   const transcriptContainerRef = useRef(null);
   const activeLineRef = useRef(null);
   const popupRef = useRef(null);
+  const emptyPasteInputRef = useRef(null);
+  const quickPasteInputRef = useRef(null);
 
   // 🚀 App ke liye live server, Web ke liye localhost
   const API_URL = Capacitor.isNativePlatform()
@@ -51,6 +56,10 @@ export default function YoutubePlayer() {
   const [isSaving, setIsSaving] = useState(false);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [selectedStream, setSelectedStream] = useState(null);
+
+  // Quick Paste Bar (jab video already chal raha ho)
+  const [showQuickPasteBar, setShowQuickPasteBar] = useState(false);
+  const [quickPasteValue, setQuickPasteValue] = useState("");
 
   // YouTube Picker Bottom Sheet states
   const [isPickerOpen, setIsPickerOpen] = useState(false);
@@ -79,7 +88,9 @@ export default function YoutubePlayer() {
         const res = await fetch(`${API_URL}/api/ytbucket/vocab?email=${userEmail}`);
         if (res.ok) {
           const data = await res.json();
-          if (data.vocab) setSavedWords(data.vocab);
+          if (Array.isArray(data.vocab)) {
+            setSavedWords(data.vocab.filter(Boolean));
+          }
         }
       } catch (err) {
         console.log("Could not fetch old words");
@@ -100,11 +111,21 @@ export default function YoutubePlayer() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  const isValidYouTubeUrl = (text) => {
+    if (!text) return false;
+    const trimmed = text.trim();
+    return (
+      trimmed.includes("youtube.com/") ||
+      trimmed.includes("youtu.be/") ||
+      /^[a-zA-Z0-9_-]{11}$/.test(trimmed)
+    );
+  };
+
   const getYouTubeID = (url) => {
     if (!url) return "";
     if (url.length === 11 && !url.includes("http")) return url;
     const regExp =
-      /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|shorts\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+      /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|shorts\/|live\/|watch\?v=|\&v=)([^#\&\?]*).*/;
     const match = url.match(regExp);
     return match && match[2].length === 11 ? match[2] : url;
   };
@@ -175,6 +196,8 @@ export default function YoutubePlayer() {
     if (!urlToLoad) return false;
     setInputUrl(urlToLoad);
     setActiveVideoUrl(urlToLoad);
+    setShowQuickPasteBar(false);
+    setQuickPasteValue("");
     setLoading(true);
     setError("");
     setScript([]);
@@ -187,7 +210,7 @@ export default function YoutubePlayer() {
         { videoUrl: urlToLoad }
       );
       if (response.data.success) {
-        setScript(response.data.script);
+        setScript(Array.isArray(response.data.script) ? response.data.script : []);
         return true;
       }
     } catch (err) {
@@ -205,12 +228,52 @@ export default function YoutubePlayer() {
     loadVideoAndScript(inputUrl.trim());
   };
 
-  // Reusable YouTube Search helper (form + chips dono ke liye)
+  // 🔥 SMART PASTE: Input mein link paste karte hi auto-play ho jayega
+  const handleAutoPasteInput = (e) => {
+    const pasted = e.clipboardData?.getData("text")?.trim();
+    if (pasted && isValidYouTubeUrl(pasted)) {
+      e.preventDefault();
+      setIsPickerOpen(false);
+      setShowPasteBox(false);
+      setShowQuickPasteBar(false);
+      toast.success("Link detected! Loading... 🎬");
+      loadVideoAndScript(pasted);
+    }
+  };
+
+  // 🔥 1-TAP CLIPBOARD PASTE & PLAY
+  const handleOneTapClipboardPaste = async (focusRef = null) => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        const text = (await navigator.clipboard.readText()).trim();
+        if (text && isValidYouTubeUrl(text)) {
+          setIsPickerOpen(false);
+          setShowPasteBox(false);
+          setShowQuickPasteBar(false);
+          toast.success("Pasted & playing! 🎬");
+          loadVideoAndScript(text);
+          return;
+        } else if (text) {
+          toast.error("Clipboard mein valid YouTube link nahi mila");
+          if (focusRef?.current) focusRef.current.focus();
+          return;
+        }
+      }
+    } catch (err) {
+      // Clipboard blocked hone par input focus hoga
+    }
+    if (focusRef?.current) {
+      focusRef.current.focus();
+      toast("Yahan long-press karke Paste kar do 👇", { icon: "📋" });
+    }
+  };
+
+  // YouTube Search helper (form + suggestion chips dono ke liye)
   const runYtSearch = async (rawQuery) => {
     const query = rawQuery.trim();
     if (!query) return;
 
-    if (query.includes("youtube.com/") || query.includes("youtu.be/")) {
+    if (isValidYouTubeUrl(query)) {
       setIsPickerOpen(false);
       loadVideoAndScript(query);
       return;
@@ -249,7 +312,7 @@ export default function YoutubePlayer() {
     try {
       if (navigator.clipboard && navigator.clipboard.readText) {
         const text = (await navigator.clipboard.readText()).trim();
-        if (text && (text.includes("youtube.com") || text.includes("youtu.be"))) {
+        if (text && isValidYouTubeUrl(text)) {
           setIsPickerOpen(false);
           setShowPasteBox(false);
           toast.success("YouTube link pasted! 🎬");
@@ -258,7 +321,7 @@ export default function YoutubePlayer() {
         }
       }
     } catch (err) {
-      // Clipboard blocked hone par inline box khul jayega
+      // Clipboard blocked hone par inline box khulega
     }
     setShowPasteBox((prev) => !prev);
   };
@@ -320,6 +383,7 @@ export default function YoutubePlayer() {
 
     const popupWidth = 272;
     const popupHeight = 175;
+
     let x = e.clientX - popupWidth / 2;
     let y = e.clientY - popupHeight - 16;
 
@@ -327,10 +391,9 @@ export default function YoutubePlayer() {
     if (x + popupWidth > window.innerWidth - 12) {
       x = window.innerWidth - popupWidth - 12;
     }
-    // Mobile par video ke upar overlap na kare, isliye zaroorat par neeche khole
-    if (y < 70) y = e.clientY + 24;
-    if (y + popupHeight > window.innerHeight - 12) {
-      y = Math.max(70, window.innerHeight - popupHeight - 12);
+    if (y < 56) y = e.clientY + 24;
+    if (y + popupHeight > window.innerHeight - 16) {
+      y = Math.max(56, window.innerHeight - popupHeight - 16);
     }
 
     setPopup((prev) => {
@@ -424,6 +487,14 @@ export default function YoutubePlayer() {
     }
   };
 
+  const handleMobileBack = () => {
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate("/home");
+    }
+  };
+
   let activeIndex = -1;
   for (let i = 0; i < script.length; i++) {
     const isLast = i === script.length - 1;
@@ -434,7 +505,7 @@ export default function YoutubePlayer() {
     }
   }
 
-  // 🔥 FIXED SCROLL: Sirf transcript box scroll hoga, video/page bilkul nahi hilega
+  // 🔥 Sirf transcript box andar se scroll hoga, video ya page nahi hilega
   useEffect(() => {
     if (!autoScroll || !activeLineRef.current || !transcriptContainerRef.current) {
       return;
@@ -458,13 +529,16 @@ export default function YoutubePlayer() {
   }, [activeIndex, autoScroll]);
 
   const groupedStreams = {};
-  savedWords.forEach((item) => {
-    const url = item.videoUrl || "Unknown Stream";
-    if (!groupedStreams[url]) {
-      groupedStreams[url] = [];
-    }
-    groupedStreams[url].push(item);
-  });
+  if (Array.isArray(savedWords)) {
+    savedWords.forEach((item) => {
+      if (!item || typeof item !== "object") return;
+      const url = item.videoUrl || "Unknown Stream";
+      if (!groupedStreams[url]) {
+        groupedStreams[url] = [];
+      }
+      groupedStreams[url].push(item);
+    });
+  }
 
   const YouTubeLogoIcon = ({ size = 24 }) => (
     <svg width={size} height={size * 0.7} viewBox="0 0 28 20" fill="none">
@@ -474,16 +548,22 @@ export default function YoutubePlayer() {
   );
 
   return (
-    /* 🔥 LOCKED FULL-HEIGHT APP SHELL: Video + Transcript hamesha saath dikhenge 🔥 */
-    <div className="h-[100dvh] w-full bg-[#F2EFE7] flex flex-col overflow-hidden font-sans relative">
-      <Toaster position="top-center" />
-
-      {/* 🔥 COMPACT TOP BAR (Mobile-first, zero wasted height) 🔥 */}
-      <header className="shrink-0 bg-white/95 backdrop-blur-md border-b border-gray-200/80 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 z-20">
-        {/* Brand */}
+    /* 🔥 MOBILE = Full-Screen App Mode | DESKTOP = Side-by-Side Layout 🔥 */
+    <div className="fixed inset-0 z-[900] h-[100dvh] lg:static lg:inset-auto lg:z-auto lg:h-[calc(100dvh-80px)] w-full bg-[#F2EFE7] flex flex-col overflow-hidden font-sans pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:pt-0 lg:pb-0">
+      {/* 🔥 COMPACT TOP BAR 🔥 */}
+      <header className="shrink-0 bg-white/95 backdrop-blur-md border-b border-gray-200/80 px-2.5 sm:px-5 py-2 flex items-center justify-between gap-2 z-20">
+        {/* Left: Mobile Back Button + Brand */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <PlaySquare size={22} className="text-[#E01A76]" strokeWidth={2.5} />
-          <h1 className="text-lg sm:text-xl font-black text-gray-900 tracking-tight leading-none">
+          <button
+            onClick={handleMobileBack}
+            className="lg:hidden p-1.5 -ml-1 rounded-full text-gray-800 hover:bg-gray-100 active:scale-90 transition-all"
+            title="Go Back"
+          >
+            <ChevronLeft size={22} strokeWidth={2.75} />
+          </button>
+
+          <PlaySquare size={20} className="text-[#E01A76]" strokeWidth={2.5} />
+          <h1 className="text-base sm:text-xl font-black text-gray-900 tracking-tight leading-none">
             Stream
             <span className="text-transparent bg-clip-text bg-gradient-to-br from-[#8B004A] to-[#E01A76]">
               Sync
@@ -491,42 +571,72 @@ export default function YoutubePlayer() {
           </h1>
         </div>
 
-        {/* Desktop Inline URL Bar (Mobile par hidden taaki video ko poori jagah mile) */}
+        {/* Desktop Inline URL Bar (with auto-play on paste) */}
         <div className="hidden md:flex flex-1 max-w-xl items-center bg-[#F2EFE7] rounded-full px-3 py-1 border border-gray-200 focus-within:border-[#E01A76]/50">
-          <Search size={16} className="text-[#8B004A] mr-2 shrink-0" />
+          <Link2 size={16} className="text-[#8B004A] mr-2 shrink-0" />
           <input
             type="text"
-            placeholder="Paste YouTube Link (e.g. https://youtu.be/...)"
+            placeholder="Paste YouTube Link (auto-plays on paste)..."
             value={inputUrl}
             onChange={(e) => setInputUrl(e.target.value)}
+            onPaste={handleAutoPasteInput}
             onKeyDown={(e) => e.key === "Enter" && handleFetchVideo()}
             className="flex-1 bg-transparent border-none outline-none py-1 text-sm font-bold text-gray-900 placeholder:text-gray-400"
           />
           <button
-            onClick={handleFetchVideo}
-            disabled={loading || !inputUrl.trim()}
+            onClick={() =>
+              inputUrl.trim()
+                ? handleFetchVideo()
+                : handleOneTapClipboardPaste()
+            }
+            disabled={loading}
             className="bg-gradient-to-r from-[#E01A76] to-[#8B004A] text-white px-4 py-1.5 rounded-full font-black text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition-all disabled:opacity-60"
           >
             {loading ? (
               <Loader2 size={14} className="animate-spin" />
-            ) : (
+            ) : inputUrl.trim() ? (
               <>
                 <FastForward size={13} /> Stream
               </>
+            ) : (
+              <>Paste</>
             )}
           </button>
         </div>
 
-        {/* Right Actions: Add/Change Video + My Streams */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Right Actions */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Mobile Quick Link Paste Button (video chalte waqt turant naya link paste karne ke liye) */}
+          {activeVideoUrl && (
+            <button
+              onClick={() => {
+                setShowQuickPasteBar((prev) => !prev);
+                setTimeout(() => quickPasteInputRef.current?.focus(), 60);
+              }}
+              className={`md:hidden px-2.5 py-1.5 rounded-full text-xs font-black flex items-center gap-1 shadow-sm active:scale-95 transition-all border ${
+                showQuickPasteBar
+                  ? "bg-[#E01A76] text-white border-[#E01A76]"
+                  : "bg-[#F2EFE7] text-[#8B004A] border-[#8B004A]/20"
+              }`}
+              title="Paste Link"
+            >
+              <Link2 size={14} strokeWidth={2.75} />
+              <span>Link</span>
+            </button>
+          )}
+
+          {/* YouTube Search Picker Button (jab video chal raha ho ya desktop par) */}
           <button
             onClick={() => setIsPickerOpen(true)}
-            className="bg-gray-900 hover:bg-black text-white px-3 py-1.5 rounded-full text-xs font-black flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
+            className={`${
+              activeVideoUrl ? "flex" : "hidden sm:flex"
+            } bg-gray-900 hover:bg-black text-white px-3 py-1.5 rounded-full text-xs font-black items-center gap-1.5 shadow-sm active:scale-95 transition-all`}
           >
             <YouTubeLogoIcon size={16} />
-            <span>{activeVideoUrl ? "Change" : "Add video"}</span>
+            <span>{activeVideoUrl ? "Change" : "Search"}</span>
           </button>
 
+          {/* My Streams Button */}
           <button
             onClick={() => {
               setIsDrawerOpen(true);
@@ -546,47 +656,161 @@ export default function YoutubePlayer() {
         </div>
       </header>
 
-      {/* 🔥 MAIN SPLIT WORKSPACE: Mobile = Video Top (Sticky) + Transcript Bottom | Desktop = Side-by-Side 🔥 */}
+      {/* 🔥 SLIDE-DOWN QUICK PASTE BAR (Mobile par video chalte waqt 1-tap switch ke liye) 🔥 */}
+      {showQuickPasteBar && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (quickPasteValue.trim()) {
+              loadVideoAndScript(quickPasteValue.trim());
+            } else {
+              handleOneTapClipboardPaste(quickPasteInputRef);
+            }
+          }}
+          className="md:hidden shrink-0 bg-white border-b border-gray-200 px-3 py-2 flex items-center gap-2 z-20 shadow-sm"
+        >
+          <div className="flex-1 flex items-center bg-[#F2EFE7] rounded-full px-3 py-1.5 border border-[#8B004A]/20 focus-within:border-[#E01A76]">
+            <Link2 size={15} className="text-[#8B004A] shrink-0 mr-2" />
+            <input
+              ref={quickPasteInputRef}
+              type="text"
+              value={quickPasteValue}
+              onChange={(e) => setQuickPasteValue(e.target.value)}
+              onPaste={handleAutoPasteInput}
+              placeholder="Paste YouTube link (auto-plays)..."
+              className="flex-1 min-w-0 bg-transparent outline-none text-xs font-bold text-gray-900 placeholder:text-gray-400"
+            />
+            {quickPasteValue && (
+              <button
+                type="button"
+                onClick={() => setQuickPasteValue("")}
+                className="text-gray-400 hover:text-gray-700 ml-1"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          <button
+            type="submit"
+            disabled={loading}
+            className="bg-gradient-to-r from-[#E01A76] to-[#8B004A] text-white px-4 py-2 rounded-full text-xs font-black shrink-0 active:scale-95"
+          >
+            {quickPasteValue.trim() ? "Play" : "Paste"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowQuickPasteBar(false)}
+            className="p-1.5 text-gray-400 hover:text-gray-700"
+          >
+            <X size={16} />
+          </button>
+        </form>
+      )}
+
+      {/* 🔥 MAIN SPLIT WORKSPACE: Mobile = Video Top (Locked) + Transcript Bottom | Desktop = Side-by-Side 🔥 */}
       <main className="flex-1 min-h-0 w-full max-w-[1550px] mx-auto flex flex-col lg:flex-row lg:gap-4 lg:p-4 overflow-hidden">
-        {/* VIDEO CONTAINER: Mobile par exact 16:9 edge-to-edge aur hamesha top par fixed */}
+        {/* VIDEO CONTAINER */}
         <section className="shrink-0 w-full lg:flex-[1.75] lg:h-full flex flex-col">
-          <div className="w-full aspect-video lg:aspect-auto lg:flex-1 bg-[#0B0D10] lg:rounded-3xl overflow-hidden shadow-md relative lg:border lg:border-white/50">
+          <div
+            className={`w-full ${
+              activeVideoUrl
+                ? "aspect-video max-h-[38dvh]"
+                : "min-h-[218px] aspect-video max-h-[40dvh]"
+            } lg:max-h-none lg:min-h-0 lg:aspect-auto lg:flex-1 bg-[#0B0D10] lg:rounded-3xl overflow-hidden shadow-md relative lg:border lg:border-white/50`}
+          >
             {activeVideoUrl ? (
               <div
                 id="live-video-frame"
                 className="absolute inset-0 w-full h-full pointer-events-auto"
               />
             ) : (
-              /* SCREENSHOT STYLE EMPTY CARD */
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0B0D10] text-white p-4">
-                <div className="absolute top-3.5 left-4 flex items-center gap-1.5">
-                  <YouTubeLogoIcon size={24} />
-                  <span className="font-bold text-white text-sm sm:text-base tracking-tight">
-                    YouTube
-                  </span>
-                </div>
+              /* 🔥 EASY 1-TAP PASTE + SEARCH EMPTY CARD 🔥 */
+              <div className="absolute inset-0 flex flex-col justify-between bg-[#0B0D10] text-white p-3.5 sm:p-6">
+                {/* Top Row: YouTube Logo + Search Button */}
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <YouTubeLogoIcon size={24} />
+                    <span className="font-bold text-white text-sm sm:text-base tracking-tight">
+                      YouTube
+                    </span>
+                  </div>
 
-                <div className="flex flex-col items-center text-center max-w-sm px-4 mt-3">
-                  <p className="text-white/95 text-sm sm:text-xl font-medium leading-snug mb-4 sm:mb-6">
-                    Choose a YouTube video to watch and practice with live
-                    transcript
-                  </p>
                   <button
                     onClick={() => setIsPickerOpen(true)}
-                    className="bg-[#12252A] hover:bg-[#19333A] text-[#35D0E6] px-7 py-2.5 sm:px-9 sm:py-3 rounded-full font-bold text-sm sm:text-base tracking-wide transition-all active:scale-95 shadow-lg border border-[#35D0E6]/20"
+                    className="bg-white/10 hover:bg-white/15 text-white/95 px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-all border border-white/10"
                   >
-                    Add video
+                    <Search size={13} />
+                    Search YouTube
                   </button>
                 </div>
+
+                {/* Center: Direct 1-Tap Paste Input */}
+                <div className="flex flex-col items-center text-center w-full max-w-md mx-auto my-auto px-1">
+                  <p className="text-white/90 text-xs sm:text-base font-medium mb-3">
+                    Paste a YouTube link to watch with live transcript
+                  </p>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (inputUrl.trim()) {
+                        handleFetchVideo();
+                      } else {
+                        handleOneTapClipboardPaste(emptyPasteInputRef);
+                      }
+                    }}
+                    className="w-full flex items-center bg-white/10 backdrop-blur-md border border-white/15 focus-within:border-[#35D0E6]/70 rounded-full p-1 pl-3.5 transition-all shadow-lg"
+                  >
+                    <Link2 size={16} className="text-[#35D0E6] shrink-0 mr-2" />
+                    <input
+                      ref={emptyPasteInputRef}
+                      type="text"
+                      value={inputUrl}
+                      onChange={(e) => setInputUrl(e.target.value)}
+                      onPaste={handleAutoPasteInput}
+                      placeholder="Paste YouTube link here..."
+                      className="flex-1 min-w-0 bg-transparent border-none outline-none text-xs sm:text-sm font-semibold text-white placeholder:text-white/45 py-1.5"
+                    />
+                    {inputUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setInputUrl("")}
+                        className="text-white/50 hover:text-white p-1 mr-0.5"
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="bg-[#12252A] hover:bg-[#19333A] text-[#35D0E6] border border-[#35D0E6]/30 px-4 py-1.5 sm:px-5 sm:py-2 rounded-full font-extrabold text-xs sm:text-sm flex items-center gap-1.5 shrink-0 active:scale-95 transition-all"
+                    >
+                      {loading ? (
+                        <Loader2 size={14} className="animate-spin" />
+                      ) : inputUrl.trim() ? (
+                        <>
+                          <Play size={13} className="fill-current" /> Play
+                        </>
+                      ) : (
+                        <>Paste</>
+                      )}
+                    </button>
+                  </form>
+                </div>
+
+                {/* Bottom subtle helper */}
+                <p className="text-[11px] text-white/40 text-center font-medium">
+                  Tap Paste or drop any YouTube / Shorts link — auto-plays instantly
+                </p>
               </div>
             )}
           </div>
         </section>
 
-        {/* TRANSCRIPT CONTAINER: Bachi hui poori screen leta hai aur sirf yahi scroll hota hai */}
+        {/* TRANSCRIPT CONTAINER */}
         <section className="flex-1 min-h-0 lg:flex-1 flex flex-col bg-white lg:rounded-3xl lg:shadow-lg lg:border lg:border-white overflow-hidden">
           {/* Compact Transcript Header */}
-          <div className="shrink-0 flex items-center justify-between px-4 py-2.5 border-b border-gray-100 bg-white">
+          <div className="shrink-0 flex items-center justify-between px-4 py-2 border-b border-gray-100 bg-white">
             <div className="flex items-center gap-2">
               <FileText
                 size={18}
@@ -607,7 +831,6 @@ export default function YoutubePlayer() {
             </div>
 
             <div className="flex items-center gap-2">
-              {/* Auto-Scroll Lock/Unlock Toggle */}
               {script.length > 0 && (
                 <button
                   onClick={() => setAutoScroll((prev) => !prev)}
@@ -628,9 +851,7 @@ export default function YoutubePlayer() {
           {/* Combine Word Mode Active Banner */}
           {popup.isAddingMode && (
             <div className="shrink-0 bg-[#FFB800]/20 border-b border-[#FFB800]/40 px-4 py-2 flex items-center justify-between text-xs font-black text-[#8B004A]">
-              <span>
-                👆 Tap next word to combine with "{popup.phrase}"
-              </span>
+              <span>👆 Tap next word to combine with "{popup.phrase}"</span>
               <button
                 onClick={() =>
                   setPopup((prev) => ({
@@ -649,7 +870,7 @@ export default function YoutubePlayer() {
           {/* INDEPENDENTLY SCROLLABLE TRANSCRIPT BODY */}
           <div
             ref={transcriptContainerRef}
-            className="flex-1 overflow-y-auto px-3 py-3 custom-scrollbar overscroll-contain"
+            className="flex-1 overflow-y-auto px-3 py-3 custom-scrollbar overscroll-contain touch-pan-y"
           >
             {loading ? (
               <div className="w-full h-full flex flex-col items-center justify-center text-[#8B004A] gap-3">
@@ -663,15 +884,26 @@ export default function YoutubePlayer() {
             ) : error ? (
               <div className="w-full h-full flex flex-col items-center justify-center text-rose-500 font-bold text-center bg-rose-50/50 p-5 rounded-2xl border-2 border-rose-100 border-dashed text-sm gap-3">
                 <p>{error}</p>
-                <button
-                  onClick={() => setIsPickerOpen(true)}
-                  className="bg-gray-900 text-white px-4 py-2 rounded-full text-xs font-black"
-                >
-                  Try Another Video
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      setShowQuickPasteBar(true);
+                      setTimeout(() => quickPasteInputRef.current?.focus(), 60);
+                    }}
+                    className="bg-[#8B004A] text-white px-4 py-2 rounded-full text-xs font-black"
+                  >
+                    Paste Another Link
+                  </button>
+                  <button
+                    onClick={() => setIsPickerOpen(true)}
+                    className="bg-gray-900 text-white px-4 py-2 rounded-full text-xs font-black"
+                  >
+                    Search Video
+                  </button>
+                </div>
               </div>
             ) : script.length > 0 ? (
-              <div className="flex flex-col gap-1.5 pb-16">
+              <div className="flex flex-col gap-1.5 pb-8">
                 {script.map((item, index) => {
                   const isActive = index === activeIndex;
 
@@ -704,7 +936,7 @@ export default function YoutubePlayer() {
                             : "text-gray-700 font-semibold"
                         }`}
                       >
-                        {item.text.split(" ").map((word, wIdx) => {
+                        {(item.text || "").split(" ").map((word, wIdx) => {
                           const cleanWord = word
                             .replace(/[.,/#!$%^&*;:{}=\-_`~()]/g, "")
                             .trim()
@@ -716,11 +948,13 @@ export default function YoutubePlayer() {
                             popup.phrase.split(" ").includes(cleanWord);
                           const isSaved =
                             cleanWord &&
-                            savedWords.some((sw) =>
-                              sw.word
-                                .toLowerCase()
-                                .split(/\s+/)
-                                .includes(cleanWord)
+                            savedWords.some(
+                              (sw) =>
+                                sw?.word &&
+                                sw.word
+                                  .toLowerCase()
+                                  .split(/\s+/)
+                                  .includes(cleanWord)
                             );
 
                           return (
@@ -749,7 +983,7 @@ export default function YoutubePlayer() {
             ) : (
               <div className="w-full h-full flex flex-col items-center justify-center text-gray-400 font-bold text-center text-sm px-6 gap-2">
                 <FileText size={32} className="opacity-30" />
-                <p>Select a video above to see live interactive transcript here.</p>
+                <p>Paste a YouTube link above to see live transcript here.</p>
                 <p className="text-xs font-medium text-gray-400/80">
                   Tap any word in the transcript to hear pronunciation or save it
                   to your Bucket.
@@ -760,12 +994,12 @@ export default function YoutubePlayer() {
         </section>
       </main>
 
-      {/* 🔥 WORD POPUP (INTACT & VIEWPORT SAFE) 🔥 */}
+      {/* 🔥 WORD POPUP 🔥 */}
       {popup.visible && !popup.isAddingMode && (
         <div
           ref={popupRef}
           style={{ top: popup.y, left: popup.x }}
-          className="fixed z-50 bg-white/95 backdrop-blur-xl border border-gray-100 w-[272px] rounded-2xl shadow-[0_20px_50px_rgba(139,0,74,0.28)] flex flex-col overflow-hidden"
+          className="fixed z-[9995] bg-white/95 backdrop-blur-xl border border-gray-100 w-[272px] rounded-2xl shadow-[0_20px_50px_rgba(139,0,74,0.28)] flex flex-col overflow-hidden"
         >
           <div className="bg-gradient-to-r from-[#8B004A] to-[#E01A76] px-3.5 py-3 flex items-center relative">
             <span className="text-white font-black text-[17px] tracking-wide lowercase truncate flex-1">
@@ -780,7 +1014,11 @@ export default function YoutubePlayer() {
             </button>
             <button
               onClick={() => {
-                setPopup({ visible: false, isAddingMode: false });
+                setPopup((prev) => ({
+                  ...prev,
+                  visible: false,
+                  isAddingMode: false
+                }));
                 window.getSelection()?.removeAllRanges();
               }}
               className="text-white/80 hover:text-white p-1.5 ml-1 active:scale-90"
@@ -823,16 +1061,16 @@ export default function YoutubePlayer() {
         </div>
       )}
 
-      {/* 🔥 SAVED WORDS SIDEBAR / DRAWER (INTACT) 🔥 */}
+      {/* 🔥 SAVED WORDS SIDEBAR / DRAWER 🔥 */}
       <div
-        className={`fixed inset-0 bg-[#4A0027]/40 backdrop-blur-sm z-[110] transition-opacity duration-300 ${
+        className={`fixed inset-0 bg-[#4A0027]/40 backdrop-blur-sm z-[9990] transition-opacity duration-300 ${
           isDrawerOpen ? "opacity-100 visible" : "opacity-0 invisible"
         }`}
         onClick={() => setIsDrawerOpen(false)}
       />
 
       <div
-        className={`fixed top-0 right-0 h-full w-[88%] max-w-[360px] bg-[#F2EFE7] border-l-4 border-[#8B004A] z-[120] transform transition-transform duration-300 ease-in-out flex flex-col shadow-2xl ${
+        className={`fixed top-0 right-0 h-full w-[88%] max-w-[360px] bg-[#F2EFE7] border-l-4 border-[#8B004A] z-[9992] transform transition-transform duration-300 ease-in-out flex flex-col shadow-2xl ${
           isDrawerOpen ? "translate-x-0" : "translate-x-full"
         }`}
       >
@@ -912,7 +1150,7 @@ export default function YoutubePlayer() {
               );
             })
           ) : (
-            groupedStreams[selectedStream].map((item, idx) => (
+            (groupedStreams[selectedStream] || []).map((item, idx) => (
               <div
                 key={idx}
                 onClick={() => handleJumpToPhrase(item)}
@@ -951,16 +1189,16 @@ export default function YoutubePlayer() {
         </div>
       </div>
 
-      {/* 🔥 YOUTUBE PICKER BOTTOM SHEET (INTACT) 🔥 */}
+      {/* 🔥 YOUTUBE PICKER BOTTOM SHEET 🔥 */}
       <div
-        className={`fixed inset-0 bg-black/60 backdrop-blur-sm z-[130] transition-opacity duration-300 ${
+        className={`fixed inset-0 bg-black/60 backdrop-blur-sm z-[9994] transition-opacity duration-300 ${
           isPickerOpen ? "opacity-100 visible" : "opacity-0 invisible"
         }`}
         onClick={() => setIsPickerOpen(false)}
       />
 
       <div
-        className={`fixed bottom-0 left-0 right-0 mx-auto w-full max-w-2xl h-[86dvh] bg-white rounded-t-[1.75rem] z-[140] shadow-2xl flex flex-col overflow-hidden transform transition-transform duration-300 ease-out ${
+        className={`fixed bottom-0 left-0 right-0 mx-auto w-full max-w-2xl h-[86dvh] bg-white rounded-t-[1.75rem] z-[9996] shadow-2xl flex flex-col overflow-hidden transform transition-transform duration-300 ease-out ${
           isPickerOpen ? "translate-y-0" : "translate-y-full"
         }`}
       >
@@ -1001,7 +1239,7 @@ export default function YoutubePlayer() {
           </button>
         </div>
 
-        {/* Inline Paste Link Bar */}
+        {/* Inline Paste Link Bar (with auto-play on paste) */}
         {showPasteBox && (
           <form
             onSubmit={handlePasteBoxSubmit}
@@ -1013,6 +1251,7 @@ export default function YoutubePlayer() {
               autoFocus
               value={pasteBoxValue}
               onChange={(e) => setPasteBoxValue(e.target.value)}
+              onPaste={handleAutoPasteInput}
               placeholder="Paste YouTube video link here..."
               className="flex-1 bg-white border border-gray-200 rounded-full px-3.5 py-2 text-sm font-semibold text-gray-800 outline-none focus:border-[#35B5CC]"
             />
@@ -1059,7 +1298,8 @@ export default function YoutubePlayer() {
                 type="text"
                 value={ytSearchQuery}
                 onChange={(e) => setYtSearchQuery(e.target.value)}
-                placeholder="Search YouTube"
+                onPaste={handleAutoPasteInput}
+                placeholder="Search YouTube or paste link..."
                 className="flex-1 bg-transparent outline-none text-[15px] font-medium text-gray-900 placeholder:text-gray-500"
               />
               {ytSearchQuery && (

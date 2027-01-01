@@ -11,14 +11,15 @@ import {
   Volume2,
   Plus,
   X,
-  Bookmark,
   ArrowRight,
   ChevronLeft,
   Layers,
   Link2,
-  Play
+  Play,
+  Lock,
+  Unlock
 } from "lucide-react";
-// 🚀 NAYA IMPORT: Capacitor for mobile app
+// 🚀 Capacitor for mobile app
 import { Capacitor } from "@capacitor/core";
 
 export default function YoutubePlayer() {
@@ -30,13 +31,15 @@ export default function YoutubePlayer() {
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
+  const [autoScroll, setAutoScroll] = useState(true);
 
   const playerRef = useRef(null);
   const timeUpdateInterval = useRef(null);
+  const transcriptContainerRef = useRef(null);
   const activeLineRef = useRef(null);
   const popupRef = useRef(null);
 
-  // 🚀 FIX: App ke liye live server, Web ke liye localhost
+  // 🚀 App ke liye live server, Web ke liye localhost
   const API_URL = Capacitor.isNativePlatform()
     ? "https://serdeptry1st.onrender.com"
     : window.location.hostname === "localhost"
@@ -47,10 +50,9 @@ export default function YoutubePlayer() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-
   const [selectedStream, setSelectedStream] = useState(null);
 
-  // 🔥 NAYE STATES: YouTube Picker Bottom Sheet ke liye
+  // YouTube Picker Bottom Sheet states
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [ytSearchQuery, setYtSearchQuery] = useState("");
   const [ytSearchResults, setYtSearchResults] = useState([]);
@@ -79,7 +81,7 @@ export default function YoutubePlayer() {
           const data = await res.json();
           if (data.vocab) setSavedWords(data.vocab);
         }
-      } catch (error) {
+      } catch (err) {
         console.log("Could not fetch old words");
       }
     };
@@ -91,7 +93,7 @@ export default function YoutubePlayer() {
       if (event.target.closest(".script-word")) return;
       if (popupRef.current && !popupRef.current.contains(event.target)) {
         setPopup((prev) => ({ ...prev, visible: false, isAddingMode: false }));
-        window.getSelection().removeAllRanges();
+        window.getSelection()?.removeAllRanges();
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -124,6 +126,7 @@ export default function YoutubePlayer() {
     if (!activeVideoUrl) return;
 
     const initPlayer = () => {
+      if (!document.getElementById("live-video-frame")) return;
       const safeVideoId = getYouTubeID(activeVideoUrl);
       if (playerRef.current && playerRef.current.destroy) {
         playerRef.current.destroy();
@@ -138,7 +141,8 @@ export default function YoutubePlayer() {
           onStateChange: (event) => {
             if (event.data === window.YT.PlayerState.PLAYING) {
               setIsPlaying(true);
-              if (timeUpdateInterval.current) clearInterval(timeUpdateInterval.current);
+              if (timeUpdateInterval.current)
+                clearInterval(timeUpdateInterval.current);
               timeUpdateInterval.current = setInterval(() => {
                 if (playerRef.current && playerRef.current.getCurrentTime) {
                   setCurrentTime(playerRef.current.getCurrentTime());
@@ -146,7 +150,8 @@ export default function YoutubePlayer() {
               }, 300);
             } else {
               setIsPlaying(false);
-              if (timeUpdateInterval.current) clearInterval(timeUpdateInterval.current);
+              if (timeUpdateInterval.current)
+                clearInterval(timeUpdateInterval.current);
             }
           }
         }
@@ -200,13 +205,11 @@ export default function YoutubePlayer() {
     loadVideoAndScript(inputUrl.trim());
   };
 
-  // 🔥 NAYE FUNCTIONS: YouTube Picker Search & Paste Link
-  const handleYtSearch = async (e) => {
-    if (e) e.preventDefault();
-    const query = ytSearchQuery.trim();
+  // Reusable YouTube Search helper (form + chips dono ke liye)
+  const runYtSearch = async (rawQuery) => {
+    const query = rawQuery.trim();
     if (!query) return;
 
-    // Agar user ne search box mein seedha YouTube link daal diya ho
     if (query.includes("youtube.com/") || query.includes("youtu.be/")) {
       setIsPickerOpen(false);
       loadVideoAndScript(query);
@@ -237,6 +240,11 @@ export default function YoutubePlayer() {
     }
   };
 
+  const handleYtSearch = (e) => {
+    if (e) e.preventDefault();
+    runYtSearch(ytSearchQuery);
+  };
+
   const handlePasteLinkClick = async () => {
     try {
       if (navigator.clipboard && navigator.clipboard.readText) {
@@ -250,7 +258,7 @@ export default function YoutubePlayer() {
         }
       }
     } catch (err) {
-      // Clipboard permission blocked hone par inline box khol denge
+      // Clipboard blocked hone par inline box khul jayega
     }
     setShowPasteBox((prev) => !prev);
   };
@@ -310,15 +318,20 @@ export default function YoutubePlayer() {
       .toLowerCase();
     if (!cleanWord) return;
 
-    const popupWidth = 280;
-    const popupHeight = 180;
+    const popupWidth = 272;
+    const popupHeight = 175;
     let x = e.clientX - popupWidth / 2;
-    let y = e.clientY - popupHeight - 20;
+    let y = e.clientY - popupHeight - 16;
 
-    if (x < 10) x = 10;
-    if (x + popupWidth > window.innerWidth)
-      x = window.innerWidth - popupWidth - 10;
-    if (y < 10) y = e.clientY + 30;
+    if (x < 12) x = 12;
+    if (x + popupWidth > window.innerWidth - 12) {
+      x = window.innerWidth - popupWidth - 12;
+    }
+    // Mobile par video ke upar overlap na kare, isliye zaroorat par neeche khole
+    if (y < 70) y = e.clientY + 24;
+    if (y + popupHeight > window.innerHeight - 12) {
+      y = Math.max(70, window.innerHeight - popupHeight - 12);
+    }
 
     setPopup((prev) => {
       if (prev.isAddingMode) {
@@ -385,7 +398,7 @@ export default function YoutubePlayer() {
       } else {
         toast.error(`Failed to save ❌`);
       }
-    } catch (error) {
+    } catch (err) {
       toast.error(`Network Error ❌`);
     } finally {
       setIsSaving(false);
@@ -421,14 +434,28 @@ export default function YoutubePlayer() {
     }
   }
 
+  // 🔥 FIXED SCROLL: Sirf transcript box scroll hoga, video/page bilkul nahi hilega
   useEffect(() => {
-    if (activeLineRef.current) {
-      activeLineRef.current.scrollIntoView({
-        behavior: "smooth",
-        block: "center"
-      });
+    if (!autoScroll || !activeLineRef.current || !transcriptContainerRef.current) {
+      return;
     }
-  }, [activeIndex]);
+    const container = transcriptContainerRef.current;
+    const activeEl = activeLineRef.current;
+
+    const containerRect = container.getBoundingClientRect();
+    const elRect = activeEl.getBoundingClientRect();
+
+    const targetScrollTop =
+      container.scrollTop +
+      (elRect.top - containerRect.top) -
+      container.clientHeight / 2 +
+      elRect.height / 2;
+
+    container.scrollTo({
+      top: Math.max(0, targetScrollTop),
+      behavior: "smooth"
+    });
+  }, [activeIndex, autoScroll]);
 
   const groupedStreams = {};
   savedWords.forEach((item) => {
@@ -439,8 +466,7 @@ export default function YoutubePlayer() {
     groupedStreams[url].push(item);
   });
 
-  // Reusable Red YouTube Icon SVG
-  const YouTubeLogoIcon = ({ size = 28 }) => (
+  const YouTubeLogoIcon = ({ size = 24 }) => (
     <svg width={size} height={size * 0.7} viewBox="0 0 28 20" fill="none">
       <rect width="28" height="20" rx="5" fill="#FF0000" />
       <path d="M11.5 6L18 10L11.5 14V6Z" fill="white" />
@@ -448,302 +474,354 @@ export default function YoutubePlayer() {
   );
 
   return (
-    <div className="min-h-screen bg-[#F2EFE7] flex flex-col items-center p-6 font-sans relative">
+    /* 🔥 LOCKED FULL-HEIGHT APP SHELL: Video + Transcript hamesha saath dikhenge 🔥 */
+    <div className="h-[100dvh] w-full bg-[#F2EFE7] flex flex-col overflow-hidden font-sans relative">
       <Toaster position="top-center" />
 
-      <div className="w-full max-w-4xl mb-8 text-center mt-6">
-        <h1 className="text-4xl font-black text-gray-900 tracking-tight flex items-center justify-center gap-3">
-          <PlaySquare size={40} className="text-[#E01A76]" />
-          Stream
-          <span className="text-transparent bg-clip-text bg-gradient-to-br from-[#8B004A] to-[#E01A76]">
-            Sync
-          </span>
-        </h1>
-        <p className="text-gray-500 font-bold mt-2">
-          Interactive Transcript & Video Player
-        </p>
-      </div>
-
-      {/* PURANA URL SEARCH BAR (INTACT) */}
-      <div className="w-full max-w-3xl bg-white/80 backdrop-blur-md p-2 rounded-[2.5rem] shadow-sm flex items-center border border-white mb-8 focus-within:border-[#E01A76]/50 transition-all z-10 relative">
-        <div className="pl-6 pr-2 text-[#8B004A]">
-          <Search size={24} strokeWidth={2.5} />
+      {/* 🔥 COMPACT TOP BAR (Mobile-first, zero wasted height) 🔥 */}
+      <header className="shrink-0 bg-white/95 backdrop-blur-md border-b border-gray-200/80 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 z-20">
+        {/* Brand */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <PlaySquare size={22} className="text-[#E01A76]" strokeWidth={2.5} />
+          <h1 className="text-lg sm:text-xl font-black text-gray-900 tracking-tight leading-none">
+            Stream
+            <span className="text-transparent bg-clip-text bg-gradient-to-br from-[#8B004A] to-[#E01A76]">
+              Sync
+            </span>
+          </h1>
         </div>
-        <input
-          type="text"
-          placeholder="Paste YouTube Link (e.g. https://youtu.be/...)"
-          value={inputUrl}
-          onChange={(e) => setInputUrl(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && handleFetchVideo()}
-          className="flex-1 bg-transparent border-none outline-none py-4 text-lg font-bold text-gray-900 placeholder:text-gray-400 truncate w-full"
-        />
-        <button
-          onClick={handleFetchVideo}
-          disabled={loading || !inputUrl.trim()}
-          className="bg-gradient-to-r from-[#E01A76] to-[#8B004A] text-white px-8 h-[56px] rounded-[2rem] font-black text-[15px] flex items-center justify-center gap-2 shadow-md border-b-4 border-[#600033] active:border-b-0 active:translate-y-1 transition-all disabled:opacity-70"
-        >
-          {loading ? (
-            <Loader2 size={20} className="animate-spin" />
-          ) : (
-            <>
-              <FastForward size={18} /> Stream
-            </>
-          )}
-        </button>
-      </div>
 
-      <div className="w-full max-w-[1400px] grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="xl:col-span-2 flex flex-col gap-4">
-          <div className="bg-white/80 backdrop-blur-md rounded-[2.5rem] p-4 shadow-xl border border-white h-full flex flex-col">
-            <div className="flex items-center justify-between mb-4 px-2 gap-2 flex-wrap">
-              <h2 className="text-[#8B004A] font-black text-xl flex items-center gap-2">
-                <PlaySquare size={22} strokeWidth={2.5} /> Now Playing
-              </h2>
-              <div className="flex items-center gap-2">
-                {/* 🔥 Video chalte waqt bhi YouTube Picker kholne ka button */}
+        {/* Desktop Inline URL Bar (Mobile par hidden taaki video ko poori jagah mile) */}
+        <div className="hidden md:flex flex-1 max-w-xl items-center bg-[#F2EFE7] rounded-full px-3 py-1 border border-gray-200 focus-within:border-[#E01A76]/50">
+          <Search size={16} className="text-[#8B004A] mr-2 shrink-0" />
+          <input
+            type="text"
+            placeholder="Paste YouTube Link (e.g. https://youtu.be/...)"
+            value={inputUrl}
+            onChange={(e) => setInputUrl(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && handleFetchVideo()}
+            className="flex-1 bg-transparent border-none outline-none py-1 text-sm font-bold text-gray-900 placeholder:text-gray-400"
+          />
+          <button
+            onClick={handleFetchVideo}
+            disabled={loading || !inputUrl.trim()}
+            className="bg-gradient-to-r from-[#E01A76] to-[#8B004A] text-white px-4 py-1.5 rounded-full font-black text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition-all disabled:opacity-60"
+          >
+            {loading ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <>
+                <FastForward size={13} /> Stream
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Right Actions: Add/Change Video + My Streams */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={() => setIsPickerOpen(true)}
+            className="bg-gray-900 hover:bg-black text-white px-3 py-1.5 rounded-full text-xs font-black flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
+          >
+            <YouTubeLogoIcon size={16} />
+            <span>{activeVideoUrl ? "Change" : "Add video"}</span>
+          </button>
+
+          <button
+            onClick={() => {
+              setIsDrawerOpen(true);
+              setSelectedStream(null);
+            }}
+            className="relative bg-gradient-to-r from-[#FFB800] to-[#F0AD00] text-[#8B004A] px-3 py-1.5 rounded-full text-xs font-black flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
+            title="My Streams"
+          >
+            <Layers size={15} strokeWidth={2.5} />
+            <span className="hidden sm:inline">Streams</span>
+            {Object.keys(groupedStreams).length > 0 && (
+              <span className="bg-[#E01A76] text-white text-[10px] font-black min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full">
+                {Object.keys(groupedStreams).length}
+              </span>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* 🔥 MAIN SPLIT WORKSPACE: Mobile = Video Top (Sticky) + Transcript Bottom | Desktop = Side-by-Side 🔥 */}
+      <main className="flex-1 min-h-0 w-full max-w-[1550px] mx-auto flex flex-col lg:flex-row lg:gap-4 lg:p-4 overflow-hidden">
+        {/* VIDEO CONTAINER: Mobile par exact 16:9 edge-to-edge aur hamesha top par fixed */}
+        <section className="shrink-0 w-full lg:flex-[1.75] lg:h-full flex flex-col">
+          <div className="w-full aspect-video lg:aspect-auto lg:flex-1 bg-[#0B0D10] lg:rounded-3xl overflow-hidden shadow-md relative lg:border lg:border-white/50">
+            {activeVideoUrl ? (
+              <div
+                id="live-video-frame"
+                className="absolute inset-0 w-full h-full pointer-events-auto"
+              />
+            ) : (
+              /* SCREENSHOT STYLE EMPTY CARD */
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0B0D10] text-white p-4">
+                <div className="absolute top-3.5 left-4 flex items-center gap-1.5">
+                  <YouTubeLogoIcon size={24} />
+                  <span className="font-bold text-white text-sm sm:text-base tracking-tight">
+                    YouTube
+                  </span>
+                </div>
+
+                <div className="flex flex-col items-center text-center max-w-sm px-4 mt-3">
+                  <p className="text-white/95 text-sm sm:text-xl font-medium leading-snug mb-4 sm:mb-6">
+                    Choose a YouTube video to watch and practice with live
+                    transcript
+                  </p>
+                  <button
+                    onClick={() => setIsPickerOpen(true)}
+                    className="bg-[#12252A] hover:bg-[#19333A] text-[#35D0E6] px-7 py-2.5 sm:px-9 sm:py-3 rounded-full font-bold text-sm sm:text-base tracking-wide transition-all active:scale-95 shadow-lg border border-[#35D0E6]/20"
+                  >
+                    Add video
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* TRANSCRIPT CONTAINER: Bachi hui poori screen leta hai aur sirf yahi scroll hota hai */}
+        <section className="flex-1 min-h-0 lg:flex-1 flex flex-col bg-white lg:rounded-3xl lg:shadow-lg lg:border lg:border-white overflow-hidden">
+          {/* Compact Transcript Header */}
+          <div className="shrink-0 flex items-center justify-between px-4 py-2.5 border-b border-gray-100 bg-white">
+            <div className="flex items-center gap-2">
+              <FileText
+                size={18}
+                className="text-[#FFB800]"
+                strokeWidth={2.5}
+              />
+              <h2 className="text-gray-900 font-black text-base">Transcript</h2>
+              {activeVideoUrl && (
+                <span className="bg-[#E01A76]/10 text-[#E01A76] px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      isPlaying ? "bg-[#E01A76] animate-pulse" : "bg-gray-400"
+                    }`}
+                  />
+                  {isPlaying ? "Live" : "Paused"}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {/* Auto-Scroll Lock/Unlock Toggle */}
+              {script.length > 0 && (
+                <button
+                  onClick={() => setAutoScroll((prev) => !prev)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-black flex items-center gap-1 transition-all border ${
+                    autoScroll
+                      ? "bg-[#8B004A]/10 text-[#8B004A] border-[#8B004A]/20"
+                      : "bg-gray-100 text-gray-500 border-gray-200"
+                  }`}
+                  title="Toggle Auto-Scroll"
+                >
+                  {autoScroll ? <Lock size={11} /> : <Unlock size={11} />}
+                  {autoScroll ? "Auto-Sync" : "Free Scroll"}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Combine Word Mode Active Banner */}
+          {popup.isAddingMode && (
+            <div className="shrink-0 bg-[#FFB800]/20 border-b border-[#FFB800]/40 px-4 py-2 flex items-center justify-between text-xs font-black text-[#8B004A]">
+              <span>
+                👆 Tap next word to combine with "{popup.phrase}"
+              </span>
+              <button
+                onClick={() =>
+                  setPopup((prev) => ({
+                    ...prev,
+                    isAddingMode: false,
+                    visible: false
+                  }))
+                }
+                className="underline text-[#E01A76]"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+
+          {/* INDEPENDENTLY SCROLLABLE TRANSCRIPT BODY */}
+          <div
+            ref={transcriptContainerRef}
+            className="flex-1 overflow-y-auto px-3 py-3 custom-scrollbar overscroll-contain"
+          >
+            {loading ? (
+              <div className="w-full h-full flex flex-col items-center justify-center text-[#8B004A] gap-3">
+                <div className="w-12 h-12 rounded-full bg-[#8B004A]/10 flex items-center justify-center border border-[#8B004A]/20">
+                  <Loader2 size={24} className="animate-spin text-[#8B004A]" />
+                </div>
+                <p className="font-black text-xs uppercase tracking-widest">
+                  Extracting Timestamps...
+                </p>
+              </div>
+            ) : error ? (
+              <div className="w-full h-full flex flex-col items-center justify-center text-rose-500 font-bold text-center bg-rose-50/50 p-5 rounded-2xl border-2 border-rose-100 border-dashed text-sm gap-3">
+                <p>{error}</p>
                 <button
                   onClick={() => setIsPickerOpen(true)}
-                  className="bg-gray-900 hover:bg-black text-white px-3.5 py-1.5 rounded-full text-xs font-black flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
+                  className="bg-gray-900 text-white px-4 py-2 rounded-full text-xs font-black"
                 >
-                  <YouTubeLogoIcon size={18} />
-                  {activeVideoUrl ? "Change video" : "Add video"}
+                  Try Another Video
                 </button>
-
-                {activeVideoUrl && (
-                  <span className="bg-[#E01A76]/10 text-[#E01A76] px-3 py-1 rounded-lg text-xs font-black uppercase tracking-widest border border-[#E01A76]/20 flex items-center gap-1.5">
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        isPlaying ? "bg-[#E01A76] animate-pulse" : "bg-gray-400"
-                      }`}
-                    ></span>
-                    {isPlaying ? "Live Sync" : "Paused"}
-                  </span>
-                )}
               </div>
-            </div>
+            ) : script.length > 0 ? (
+              <div className="flex flex-col gap-1.5 pb-16">
+                {script.map((item, index) => {
+                  const isActive = index === activeIndex;
 
-            <div className="w-full flex-1 rounded-[1.5rem] overflow-hidden bg-[#0D0F12] shadow-inner relative min-h-[300px] sm:min-h-[400px] md:min-h-[500px] z-0">
-              {activeVideoUrl ? (
-                <div
-                  id="live-video-frame"
-                  className="absolute inset-0 w-full h-full pointer-events-auto"
-                ></div>
-              ) : (
-                /* 🔥 SCREENSHOT STYLE EMPTY CARD 🔥 */
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0B0D10] text-white p-6">
-                  {/* Top-left YouTube Brand */}
-                  <div className="absolute top-5 left-5 flex items-center gap-2">
-                    <YouTubeLogoIcon size={28} />
-                    <span className="font-bold text-white text-lg tracking-tight">
-                      YouTube
-                    </span>
-                  </div>
-
-                  {/* Center Text + Add Video Pill Button */}
-                  <div className="flex flex-col items-center text-center max-w-md px-4">
-                    <p className="text-white/95 text-lg sm:text-2xl font-medium leading-snug mb-7">
-                      Choose a YouTube video to watch and practice with live
-                      transcript
-                    </p>
-                    <button
-                      onClick={() => setIsPickerOpen(true)}
-                      className="bg-[#12252A] hover:bg-[#19333A] text-[#35D0E6] px-9 py-3.5 rounded-full font-bold text-lg tracking-wide transition-all active:scale-95 shadow-lg border border-[#35D0E6]/15"
+                  return (
+                    <div
+                      key={index}
+                      ref={isActive ? activeLineRef : null}
+                      className={`group flex gap-2.5 items-start px-3 py-2.5 rounded-2xl transition-colors border ${
+                        isActive
+                          ? "bg-[#E01A76]/10 border-[#E01A76]/35 shadow-sm"
+                          : "border-transparent hover:bg-[#8B004A]/5"
+                      }`}
                     >
-                      Add video
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="xl:col-span-1 flex flex-col gap-4">
-          <div className="bg-white/90 backdrop-blur-xl rounded-[2.5rem] p-6 shadow-xl border border-white h-[500px] xl:h-[600px] flex flex-col relative">
-            <div className="flex items-center justify-between mb-4 border-b-2 border-gray-100 pb-4">
-              <h2 className="text-gray-900 font-black text-xl flex items-center gap-2">
-                <FileText
-                  size={22}
-                  className="text-[#FFB800]"
-                  strokeWidth={2.5}
-                />{" "}
-                Transcript
-              </h2>
-              <span className="text-gray-400 text-xs font-bold uppercase tracking-widest">
-                Live Sync
-              </span>
-            </div>
-
-            <div className="flex-1 overflow-y-auto pr-3 custom-scrollbar">
-              {loading ? (
-                <div className="w-full h-full flex flex-col items-center justify-center text-[#8B004A] gap-4">
-                  <div className="w-16 h-16 rounded-full bg-[#8B004A]/10 flex items-center justify-center border-2 border-[#8B004A]/20">
-                    <Loader2 size={32} className="animate-spin text-[#8B004A]" />
-                  </div>
-                  <p className="font-black text-sm uppercase tracking-widest">
-                    Extracting Timestamps...
-                  </p>
-                </div>
-              ) : error ? (
-                <div className="w-full h-full flex items-center justify-center text-rose-500 font-bold text-center bg-rose-50/50 p-6 rounded-2xl border-2 border-rose-100 border-dashed">
-                  {error}
-                </div>
-              ) : script.length > 0 ? (
-                <div className="flex flex-col gap-2 relative">
-                  {script.map((item, index) => {
-                    const isActive = index === activeIndex;
-
-                    return (
-                      <div
-                        key={index}
-                        ref={isActive ? activeLineRef : null}
-                        className={`group flex gap-3 items-start p-3.5 rounded-2xl transition-all border ${
+                      <button
+                        onClick={() => handleSeek(item.start)}
+                        className={`${
                           isActive
-                            ? "bg-[#E01A76]/10 border-[#E01A76]/40 shadow-sm scale-[1.02]"
-                            : "hover:bg-[#8B004A]/5 border-transparent hover:border-[#8B004A]/20 hover:shadow-sm"
+                            ? "bg-[#E01A76] text-white"
+                            : "bg-[#8B004A]/90 hover:bg-[#E01A76] text-white"
+                        } px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 shrink-0 mt-0.5 transition-colors active:scale-90`}
+                      >
+                        <Clock size={10} strokeWidth={3} />
+                        {formatTime(item.start)}
+                      </button>
+
+                      <p
+                        className={`text-[15px] leading-relaxed flex-1 flex flex-wrap gap-x-1 ${
+                          isActive
+                            ? "text-[#8B004A] font-extrabold"
+                            : "text-gray-700 font-semibold"
                         }`}
                       >
-                        <button
-                          onClick={() => handleSeek(item.start)}
-                          className={`${
-                            isActive
-                              ? "bg-[#E01A76] text-white animate-pulse"
-                              : "bg-[#8B004A] hover:bg-[#E01A76] text-white"
-                          } px-2.5 py-1.5 rounded-lg text-[11px] font-black flex items-center gap-1 shrink-0 transition-colors shadow-sm cursor-pointer z-10 active:scale-90`}
-                        >
-                          <Clock size={12} strokeWidth={3} />{" "}
-                          {formatTime(item.start)}
-                        </button>
-
-                        <p
-                          className={`text-[15px] font-bold leading-relaxed transition-colors flex-1 flex flex-wrap gap-x-1 ${
-                            isActive ? "text-[#8B004A]" : "text-gray-700"
-                          }`}
-                        >
-                          {item.text.split(" ").map((word, wIdx) => {
-                            const cleanWord = word
-                              .replace(/[.,/#!$%^&*;:{}=\-_`~()]/g, "")
-                              .trim()
-                              .toLowerCase();
-                            const isSelected =
-                              popup.visible &&
-                              popup.context === item.text &&
-                              popup.phrase.includes(cleanWord);
-                            const isSaved = savedWords.some((sw) =>
-                              sw.word.toLowerCase().includes(cleanWord)
+                        {item.text.split(" ").map((word, wIdx) => {
+                          const cleanWord = word
+                            .replace(/[.,/#!$%^&*;:{}=\-_`~()]/g, "")
+                            .trim()
+                            .toLowerCase();
+                          const isSelected =
+                            popup.visible &&
+                            popup.context === item.text &&
+                            cleanWord &&
+                            popup.phrase.split(" ").includes(cleanWord);
+                          const isSaved =
+                            cleanWord &&
+                            savedWords.some((sw) =>
+                              sw.word
+                                .toLowerCase()
+                                .split(/\s+/)
+                                .includes(cleanWord)
                             );
 
-                            return (
-                              <span
-                                key={wIdx}
-                                onClick={(e) =>
-                                  handleWordClick(e, word, item.text, item.start)
-                                }
-                                className={`script-word cursor-pointer px-[2px] rounded transition-all duration-200 inline-block ${
-                                  isSelected
-                                    ? "bg-[#FFB800] text-[#8B004A] font-black shadow-sm scale-110"
-                                    : isSaved
-                                    ? "text-[#E01A76] hover:bg-[#FFB800]/40"
-                                    : "hover:bg-[#FFB800]/40 hover:text-[#8B004A]"
-                                }`}
-                              >
-                                {word}
-                              </span>
-                            );
-                          })}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-gray-400 font-bold text-center text-sm">
-                  Video loaded will map transcript timeline here.
-                </div>
-              )}
-            </div>
+                          return (
+                            <span
+                              key={wIdx}
+                              onClick={(e) =>
+                                handleWordClick(e, word, item.text, item.start)
+                              }
+                              className={`script-word cursor-pointer px-[2px] rounded transition-all inline-block ${
+                                isSelected
+                                  ? "bg-[#FFB800] text-[#8B004A] font-black shadow-sm"
+                                  : isSaved
+                                  ? "text-[#E01A76] underline decoration-[#E01A76]/40 underline-offset-2"
+                                  : "active:bg-[#FFB800]/50 hover:bg-[#FFB800]/40 hover:text-[#8B004A]"
+                              }`}
+                            >
+                              {word}
+                            </span>
+                          );
+                        })}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center text-gray-400 font-bold text-center text-sm px-6 gap-2">
+                <FileText size={32} className="opacity-30" />
+                <p>Select a video above to see live interactive transcript here.</p>
+                <p className="text-xs font-medium text-gray-400/80">
+                  Tap any word in the transcript to hear pronunciation or save it
+                  to your Bucket.
+                </p>
+              </div>
+            )}
           </div>
-        </div>
-      </div>
+        </section>
+      </main>
 
-      {/* 🔥 WORD POPUP (INTACT) 🔥 */}
+      {/* 🔥 WORD POPUP (INTACT & VIEWPORT SAFE) 🔥 */}
       {popup.visible && !popup.isAddingMode && (
         <div
           ref={popupRef}
           style={{ top: popup.y, left: popup.x }}
-          className="fixed z-50 bg-white/95 backdrop-blur-xl border border-white w-[280px] rounded-2xl shadow-[0_20px_50px_rgba(139,0,74,0.25)] flex flex-col overflow-hidden animate-fade-in-up"
+          className="fixed z-50 bg-white/95 backdrop-blur-xl border border-gray-100 w-[272px] rounded-2xl shadow-[0_20px_50px_rgba(139,0,74,0.28)] flex flex-col overflow-hidden"
         >
-          <div className="bg-gradient-to-r from-[#8B004A] to-[#E01A76] px-4 py-3.5 flex items-center relative">
-            <span className="text-white font-black text-[18px] tracking-wide lowercase truncate flex-1 drop-shadow-md">
+          <div className="bg-gradient-to-r from-[#8B004A] to-[#E01A76] px-3.5 py-3 flex items-center relative">
+            <span className="text-white font-black text-[17px] tracking-wide lowercase truncate flex-1">
               {popup.phrase}
             </span>
             <button
               onClick={enableAddingMode}
-              className="p-1.5 bg-[#FFB800] text-[#8B004A] hover:bg-[#F0AD00] rounded-xl transition-transform active:scale-90 shadow-sm flex items-center gap-1"
+              className="p-1.5 bg-[#FFB800] text-[#8B004A] hover:bg-[#F0AD00] rounded-xl transition-transform active:scale-90 shadow-sm flex items-center"
               title="Combine next word"
             >
-              <Plus size={18} strokeWidth={4} />
+              <Plus size={16} strokeWidth={4} />
             </button>
             <button
               onClick={() => {
                 setPopup({ visible: false, isAddingMode: false });
-                window.getSelection().removeAllRanges();
+                window.getSelection()?.removeAllRanges();
               }}
-              className="text-white/80 hover:text-white p-1.5 ml-1 active:scale-90 transition-transform"
+              className="text-white/80 hover:text-white p-1.5 ml-1 active:scale-90"
             >
-              <X size={20} strokeWidth={3} />
+              <X size={18} strokeWidth={3} />
             </button>
           </div>
 
-          <div className="flex flex-col p-4 gap-3 bg-[#F2EFE7]/50">
+          <div className="flex flex-col p-3.5 gap-2.5 bg-[#F2EFE7]/60">
             <div className="flex gap-2">
               <button
                 onClick={() => speakWord(popup.phrase)}
                 disabled={isPlayingAudio}
-                className="flex-1 flex items-center justify-center gap-2 p-3 rounded-xl bg-white border border-gray-200 hover:border-[#FFB800] hover:bg-[#FFB800]/10 hover:text-[#8B004A] transition-all text-gray-700 text-[13px] font-black shadow-sm disabled:opacity-50 active:scale-95"
+                className="flex-1 flex items-center justify-center gap-1.5 p-2.5 rounded-xl bg-white border border-gray-200 hover:border-[#FFB800] text-gray-700 text-[12px] font-black shadow-sm disabled:opacity-50 active:scale-95"
               >
-                <Volume2 size={18} strokeWidth={2.5} /> Phrase
+                <Volume2 size={16} strokeWidth={2.5} /> Phrase
               </button>
               <button
                 onClick={() => speakWord(popup.context)}
                 disabled={isPlayingAudio}
-                className="flex-1 flex items-center justify-center gap-2 p-3 rounded-xl bg-white border border-gray-200 hover:border-[#FFB800] hover:bg-[#FFB800]/10 hover:text-[#8B004A] transition-all text-gray-700 text-[13px] font-black shadow-sm disabled:opacity-50 active:scale-95"
+                className="flex-1 flex items-center justify-center gap-1.5 p-2.5 rounded-xl bg-white border border-gray-200 hover:border-[#FFB800] text-gray-700 text-[12px] font-black shadow-sm disabled:opacity-50 active:scale-95"
               >
-                <Volume2 size={18} strokeWidth={2.5} /> Line
+                <Volume2 size={16} strokeWidth={2.5} /> Line
               </button>
             </div>
 
             <button
               onClick={handleSaveToBucket}
               disabled={isSaving}
-              className="w-full flex items-center justify-center gap-2 p-3.5 rounded-xl bg-[#8B004A] hover:bg-[#E01A76] transition-all text-white text-[15px] font-black shadow-[0_5px_15px_rgba(139,0,74,0.3)] mt-1 disabled:opacity-50 active:scale-95"
+              className="w-full flex items-center justify-center gap-2 p-3 rounded-xl bg-[#8B004A] hover:bg-[#E01A76] transition-all text-white text-[14px] font-black shadow-md disabled:opacity-50 active:scale-95"
             >
               {isSaving ? (
-                <Loader2 size={20} className="animate-spin" />
+                <Loader2 size={18} className="animate-spin" />
               ) : (
-                <Plus size={20} strokeWidth={3} />
+                <Plus size={18} strokeWidth={3} />
               )}
               {isSaving ? "Saving..." : "Add to Bucket"}
             </button>
           </div>
         </div>
       )}
-
-      {/* 🔥 FLOATING ACTION BUTTON (INTACT) 🔥 */}
-      <button
-        onClick={() => {
-          setIsDrawerOpen(true);
-          setSelectedStream(null);
-        }}
-        className="fixed bottom-10 right-10 z-40 bg-gradient-to-r from-[#FFB800] to-[#F0AD00] text-[#8B004A] p-4 rounded-full shadow-2xl hover:scale-110 transition-transform flex items-center justify-center"
-      >
-        <Layers size={28} strokeWidth={2.5} />
-        {Object.keys(groupedStreams).length > 0 && (
-          <span className="absolute -top-2 -right-2 bg-[#E01A76] text-white text-[11px] font-black w-6 h-6 flex items-center justify-center rounded-full border-2 border-white">
-            {Object.keys(groupedStreams).length}
-          </span>
-        )}
-      </button>
 
       {/* 🔥 SAVED WORDS SIDEBAR / DRAWER (INTACT) 🔥 */}
       <div
@@ -754,11 +832,11 @@ export default function YoutubePlayer() {
       />
 
       <div
-        className={`fixed top-0 right-0 h-full w-[90%] max-w-[360px] bg-[#F2EFE7] border-l-4 border-[#8B004A] z-[120] transform transition-transform duration-500 ease-in-out flex flex-col shadow-2xl ${
+        className={`fixed top-0 right-0 h-full w-[88%] max-w-[360px] bg-[#F2EFE7] border-l-4 border-[#8B004A] z-[120] transform transition-transform duration-300 ease-in-out flex flex-col shadow-2xl ${
           isDrawerOpen ? "translate-x-0" : "translate-x-full"
         }`}
       >
-        <div className="bg-white p-6 flex justify-between items-center border-b border-gray-200">
+        <div className="bg-white p-5 flex justify-between items-center border-b border-gray-200">
           {selectedStream ? (
             <button
               onClick={() => setSelectedStream(null)}
@@ -767,7 +845,7 @@ export default function YoutubePlayer() {
               <ChevronLeft size={20} strokeWidth={3} /> Back to Streams
             </button>
           ) : (
-            <h2 className="text-xl font-black text-[#8B004A] flex items-center gap-2">
+            <h2 className="text-lg font-black text-[#8B004A] flex items-center gap-2">
               <Layers size={20} /> My Streams
             </h2>
           )}
@@ -775,18 +853,17 @@ export default function YoutubePlayer() {
             onClick={() => setIsDrawerOpen(false)}
             className="p-2 bg-gray-100 hover:bg-gray-200 rounded-xl text-gray-600 transition-colors"
           >
-            <X size={20} strokeWidth={2.5} />
+            <X size={18} strokeWidth={2.5} />
           </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
           {savedWords.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center text-gray-400 opacity-60">
-              <Layers size={48} className="mb-4" />
-              <p className="font-bold text-lg">No streams yet</p>
-              <p className="text-sm">
-                Click any word in the transcript to create your first stream
-                collection.
+              <Layers size={44} className="mb-3" />
+              <p className="font-bold text-base">No streams yet</p>
+              <p className="text-xs mt-1">
+                Tap any word in the transcript to save it here.
               </p>
             </div>
           ) : selectedStream === null ? (
@@ -839,10 +916,10 @@ export default function YoutubePlayer() {
               <div
                 key={idx}
                 onClick={() => handleJumpToPhrase(item)}
-                className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 hover:border-[#FFB800] hover:shadow-md transition-all group flex flex-col gap-2 cursor-pointer active:scale-[0.98]"
+                className="bg-white p-3.5 rounded-2xl shadow-sm border border-gray-100 hover:border-[#FFB800] hover:shadow-md transition-all group flex flex-col gap-1.5 cursor-pointer active:scale-[0.98]"
               >
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2.5">
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -851,13 +928,13 @@ export default function YoutubePlayer() {
                       className="w-8 h-8 shrink-0 rounded-full bg-[#8B004A]/10 text-[#8B004A] hover:bg-[#E01A76] hover:text-white flex items-center justify-center transition-colors shadow-sm"
                       title="Pronounce Word"
                     >
-                      <Volume2 size={16} strokeWidth={2.5} />
+                      <Volume2 size={15} strokeWidth={2.5} />
                     </button>
-                    <h3 className="font-black text-[#8B004A] text-lg group-hover:text-[#E01A76] transition-colors">
+                    <h3 className="font-black text-[#8B004A] text-base group-hover:text-[#E01A76] transition-colors">
                       {item.word}
                     </h3>
                   </div>
-                  <div className="bg-gray-50 p-2 rounded-xl group-hover:bg-[#FFB800]/20 transition-colors">
+                  <div className="bg-gray-50 p-1.5 rounded-lg group-hover:bg-[#FFB800]/20">
                     <PlaySquare
                       size={14}
                       className="text-gray-400 group-hover:text-[#8B004A]"
@@ -865,7 +942,7 @@ export default function YoutubePlayer() {
                     />
                   </div>
                 </div>
-                <p className="text-gray-500 text-sm line-clamp-2 leading-relaxed ml-[44px] italic">
+                <p className="text-gray-500 text-xs line-clamp-2 leading-relaxed ml-[42px] italic">
                   "{item.context}"
                 </p>
               </div>
@@ -874,22 +951,22 @@ export default function YoutubePlayer() {
         </div>
       </div>
 
-      {/* 🔥 NAYA: SCREENSHOT STYLE YOUTUBE PICKER BOTTOM SHEET 🔥 */}
+      {/* 🔥 YOUTUBE PICKER BOTTOM SHEET (INTACT) 🔥 */}
       <div
-        className={`fixed inset-0 bg-black/60 backdrop-blur-xs z-[130] transition-opacity duration-300 ${
+        className={`fixed inset-0 bg-black/60 backdrop-blur-sm z-[130] transition-opacity duration-300 ${
           isPickerOpen ? "opacity-100 visible" : "opacity-0 invisible"
         }`}
         onClick={() => setIsPickerOpen(false)}
       />
 
       <div
-        className={`fixed bottom-0 left-0 right-0 mx-auto w-full max-w-2xl h-[85vh] bg-white rounded-t-[1.75rem] z-[140] shadow-2xl flex flex-col overflow-hidden transform transition-transform duration-300 ease-out ${
+        className={`fixed bottom-0 left-0 right-0 mx-auto w-full max-w-2xl h-[86dvh] bg-white rounded-t-[1.75rem] z-[140] shadow-2xl flex flex-col overflow-hidden transform transition-transform duration-300 ease-out ${
           isPickerOpen ? "translate-y-0" : "translate-y-full"
         }`}
       >
-        {/* Sheet Top Bar: <  X   YouTube   Paste link */}
-        <div className="flex items-center justify-between px-4 py-3.5 border-b border-gray-100 shrink-0">
-          <div className="flex items-center gap-3">
+        {/* Sheet Top Bar */}
+        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 shrink-0">
+          <div className="flex items-center gap-2">
             <button
               onClick={() => {
                 if (ytSearchResults.length > 0 || showPasteBox) {
@@ -900,35 +977,35 @@ export default function YoutubePlayer() {
                   setIsPickerOpen(false);
                 }
               }}
-              className="p-1.5 text-gray-800 hover:bg-gray-100 rounded-full active:scale-90 transition-all"
+              className="p-1.5 text-gray-800 hover:bg-gray-100 rounded-full active:scale-90"
               title="Back"
             >
-              <ChevronLeft size={24} strokeWidth={2.5} />
+              <ChevronLeft size={23} strokeWidth={2.5} />
             </button>
             <button
               onClick={() => setIsPickerOpen(false)}
-              className="p-1.5 text-gray-800 hover:bg-gray-100 rounded-full active:scale-90 transition-all"
+              className="p-1.5 text-gray-800 hover:bg-gray-100 rounded-full active:scale-90"
               title="Close"
             >
-              <X size={22} strokeWidth={2.5} />
+              <X size={21} strokeWidth={2.5} />
             </button>
           </div>
 
-          <h3 className="text-[17px] font-bold text-gray-900">YouTube</h3>
+          <h3 className="text-[16px] font-bold text-gray-900">YouTube</h3>
 
           <button
             onClick={handlePasteLinkClick}
-            className="text-[#35B5CC] hover:text-[#2393A7] font-bold text-[15px] px-2 py-1 rounded-lg active:scale-95 transition-all"
+            className="text-[#35B5CC] hover:text-[#2393A7] font-bold text-[14px] px-2 py-1 rounded-lg active:scale-95"
           >
             Paste link
           </button>
         </div>
 
-        {/* Inline Paste Link Bar (agar clipboard empty ya blocked ho) */}
+        {/* Inline Paste Link Bar */}
         {showPasteBox && (
           <form
             onSubmit={handlePasteBoxSubmit}
-            className="px-4 py-3 bg-[#F4F9FA] border-b border-[#35B5CC]/20 flex items-center gap-2 shrink-0"
+            className="px-4 py-2.5 bg-[#F4F9FA] border-b border-[#35B5CC]/20 flex items-center gap-2 shrink-0"
           >
             <Link2 size={18} className="text-[#35B5CC] shrink-0" />
             <input
@@ -937,7 +1014,7 @@ export default function YoutubePlayer() {
               value={pasteBoxValue}
               onChange={(e) => setPasteBoxValue(e.target.value)}
               placeholder="Paste YouTube video link here..."
-              className="flex-1 bg-white border border-gray-200 rounded-full px-4 py-2 text-sm font-semibold text-gray-800 outline-none focus:border-[#35B5CC]"
+              className="flex-1 bg-white border border-gray-200 rounded-full px-3.5 py-2 text-sm font-semibold text-gray-800 outline-none focus:border-[#35B5CC]"
             />
             <button
               type="submit"
@@ -949,10 +1026,10 @@ export default function YoutubePlayer() {
         )}
 
         {/* YouTube Sub-Header */}
-        <div className="flex items-center justify-between px-5 py-3 shrink-0">
+        <div className="flex items-center justify-between px-5 py-2.5 shrink-0">
           <div className="flex items-center gap-1.5">
-            <YouTubeLogoIcon size={30} />
-            <span className="font-black text-xl tracking-tighter text-gray-900">
+            <YouTubeLogoIcon size={28} />
+            <span className="font-black text-lg tracking-tighter text-gray-900">
               YouTube
             </span>
           </div>
@@ -960,23 +1037,22 @@ export default function YoutubePlayer() {
             onClick={handleYtSearch}
             className="p-2 text-gray-700 hover:bg-gray-100 rounded-full"
           >
-            <Search size={22} />
+            <Search size={20} />
           </button>
         </div>
 
-        {/* Main Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-5 pb-6 flex flex-col">
-          {/* Center Logo + Pill Search Input (jab results nahi hon toh bada logo dikhega) */}
+        {/* Main Scrollable Picker Body */}
+        <div className="flex-1 overflow-y-auto px-4 pb-6 flex flex-col">
           {ytSearchResults.length === 0 && !isSearchingYt && (
-            <div className="flex justify-center mt-6 mb-5">
-              <YouTubeLogoIcon size={72} />
+            <div className="flex justify-center mt-4 mb-4">
+              <YouTubeLogoIcon size={64} />
             </div>
           )}
 
-          {/* Search Form */}
+          {/* Search Input */}
           <form
             onSubmit={handleYtSearch}
-            className="flex items-center gap-2 mb-6 sticky top-0 bg-white py-2 z-10"
+            className="flex items-center gap-2 mb-5 sticky top-0 bg-white py-2 z-10"
           >
             <div className="flex-1 flex items-center bg-[#F1F1F1] rounded-full px-4 py-2.5 focus-within:ring-2 focus-within:ring-gray-300">
               <input
@@ -1005,40 +1081,36 @@ export default function YoutubePlayer() {
                 className="text-gray-700 hover:text-black pl-2"
               >
                 {isSearchingYt ? (
-                  <Loader2 size={20} className="animate-spin" />
+                  <Loader2 size={19} className="animate-spin" />
                 ) : (
-                  <Search size={20} />
+                  <Search size={19} />
                 )}
               </button>
             </div>
           </form>
 
-          {/* Loading State */}
           {isSearchingYt && (
             <div className="flex-1 flex flex-col items-center justify-center gap-3 text-gray-500 py-10">
-              <Loader2 size={32} className="animate-spin text-red-600" />
+              <Loader2 size={30} className="animate-spin text-red-600" />
               <p className="text-sm font-bold">Searching YouTube...</p>
             </div>
           )}
 
-          {/* Error State */}
           {!isSearchingYt && ytSearchError && (
             <div className="bg-red-50 border border-red-100 text-red-600 text-sm font-semibold p-4 rounded-2xl text-center mb-4">
               {ytSearchError}
             </div>
           )}
 
-          {/* Empty State Card (Bilkul Screenshot Jaisa) */}
           {!isSearchingYt && ytSearchResults.length === 0 && !ytSearchError && (
-            <div className="bg-white rounded-2xl p-6 shadow-[0_4px_24px_rgba(0,0,0,0.08)] border border-gray-100 text-center mt-2">
-              <h4 className="text-xl font-black text-gray-900 mb-2">
+            <div className="bg-white rounded-2xl p-5 shadow-[0_4px_24px_rgba(0,0,0,0.08)] border border-gray-100 text-center mt-1">
+              <h4 className="text-lg font-black text-gray-900 mb-1.5">
                 Try searching to get started
               </h4>
-              <p className="text-gray-500 text-sm leading-relaxed mb-5">
+              <p className="text-gray-500 text-xs sm:text-sm leading-relaxed mb-4">
                 Search any English podcast, movie clip, or TED Talk to watch
                 with interactive transcript.
               </p>
-              {/* Quick Suggestion Chips */}
               <div className="flex flex-wrap justify-center gap-2">
                 {[
                   "TED Talk English",
@@ -1051,23 +1123,9 @@ export default function YoutubePlayer() {
                     type="button"
                     onClick={() => {
                       setYtSearchQuery(chip);
-                      setTimeout(() => {
-                        axios
-                          .get(`${API_URL}/api/ytbucket/search`, {
-                            params: { q: chip }
-                          })
-                          .then((res) => {
-                            if (res.data?.success)
-                              setYtSearchResults(res.data.videos || []);
-                          })
-                          .catch(() =>
-                            setYtSearchError(
-                              "Search route not connected yet. Use 'Paste link'!"
-                            )
-                          );
-                      }, 0);
+                      runYtSearch(chip);
                     }}
-                    className="bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold px-3.5 py-1.5 rounded-full transition-colors"
+                    className="bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold px-3.5 py-1.5 rounded-full transition-colors active:scale-95"
                   >
                     {chip}
                   </button>
@@ -1076,16 +1134,15 @@ export default function YoutubePlayer() {
             </div>
           )}
 
-          {/* Search Results List */}
           {!isSearchingYt && ytSearchResults.length > 0 && (
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-2.5">
               {ytSearchResults.map((vid, idx) => (
                 <div
                   key={vid.videoId || idx}
                   onClick={() => handleSelectVideoFromPicker(vid)}
                   className="flex gap-3 p-2 rounded-2xl hover:bg-gray-50 active:scale-[0.99] cursor-pointer transition-all border border-transparent hover:border-gray-200"
                 >
-                  <div className="relative w-36 h-20 rounded-xl overflow-hidden bg-gray-200 shrink-0">
+                  <div className="relative w-32 sm:w-36 h-20 rounded-xl overflow-hidden bg-gray-200 shrink-0">
                     <img
                       src={vid.thumbnail}
                       alt={vid.title}

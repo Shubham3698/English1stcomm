@@ -280,7 +280,13 @@ export default function YoutubePlayer() {
     }
   };
 
-  // 🔥 FLOATING PLAY / PAUSE HANDLER
+  const handlePauseVideo = () => {
+    if (playerRef.current && typeof playerRef.current.pauseVideo === "function") {
+      playerRef.current.pauseVideo();
+      setIsPlaying(false);
+    }
+  };
+
   const handleTogglePlayPause = () => {
     if (!playerRef.current) return;
     const state =
@@ -293,19 +299,13 @@ export default function YoutubePlayer() {
         : isPlaying;
 
     if (currentlyPlaying) {
-      if (typeof playerRef.current.pauseVideo === "function") {
-        playerRef.current.pauseVideo();
-        setIsPlaying(false);
-      }
-    } else {
-      if (typeof playerRef.current.playVideo === "function") {
-        playerRef.current.playVideo();
-        setIsPlaying(true);
-      }
+      handlePauseVideo();
+    } else if (typeof playerRef.current.playVideo === "function") {
+      playerRef.current.playVideo();
+      setIsPlaying(true);
     }
   };
 
-  // 🔥 FLOATING BACKWARD (-5s) / FORWARD (+5s) HANDLER
   const handleSkip = (offsetSeconds) => {
     if (!playerRef.current || typeof playerRef.current.seekTo !== "function") {
       return;
@@ -669,8 +669,9 @@ export default function YoutubePlayer() {
           </div>
         </section>
 
-        {/* TRANSCRIPT + WORD POPUP COMPONENT */}
+        {/* TRANSCRIPT + CUSTOM LINES + WORD POPUP COMPONENT */}
         <TranscriptPanel
+          API_URL={API_URL}
           script={script}
           loading={loading}
           error={error}
@@ -681,6 +682,7 @@ export default function YoutubePlayer() {
           isPlayingAudio={isPlayingAudio}
           isSaving={isSaving}
           onSeek={handleSeek}
+          onPause={handlePauseVideo}
           onSpeak={speakWord}
           onSaveWord={handleSaveToBucket}
           onOpenQuickPaste={() => {
@@ -691,11 +693,10 @@ export default function YoutubePlayer() {
         />
       </main>
 
-      {/* 🔥 FLOATING BOTTOM-CENTER THUMB CONTROLLER (-5s | PLAY/PAUSE | +5s) 🔥 */}
+      {/* FLOATING BOTTOM-CENTER THUMB CONTROLLER (-5s | PLAY/PAUSE | +5s) */}
       {activeVideoUrl && !isDrawerOpen && !isPickerOpen && (
         <div className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[950] pointer-events-auto">
           <div className="flex items-center gap-2 bg-gray-900/90 backdrop-blur-xl text-white px-2.5 py-2 rounded-full shadow-[0_12px_35px_rgba(0,0,0,0.35)] border border-white/15">
-            {/* Back 5s */}
             <button
               type="button"
               onClick={() => handleSkip(-5)}
@@ -706,7 +707,6 @@ export default function YoutubePlayer() {
               <span className="text-[11px] font-black">5s</span>
             </button>
 
-            {/* Play / Pause */}
             <button
               type="button"
               onClick={handleTogglePlayPause}
@@ -720,7 +720,6 @@ export default function YoutubePlayer() {
               )}
             </button>
 
-            {/* Forward 5s */}
             <button
               type="button"
               onClick={() => handleSkip(5)}
